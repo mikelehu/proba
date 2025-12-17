@@ -5,12 +5,9 @@
 
 IRKGaussLegendre.jl provides an efficient Julia implementation of a 16th-order implicit Runge–Kutta method based on 8-stage Gauss–Legendre collocation.
 
-The solver is fully integrated into the **DifferentialEquations.jl ecosystem** and supports **adaptive time stepping** and **SIMD vectorization**, enabling fast and highly accurate solutions of non-stiff ODE systems.
 
-Gauss–Legendre IRK methods are symplectic and superconvergent (order 
-2s for s stages), making them well suited for high-precision Hamiltonian dynamics. For general non-stiff ODEs, the fixed-point IRKGL16 implementation can compete with (and sometimes outperform) high-order explicit Runge–Kutta schemes, especially when vectorized.
 
-Required Julia 1.5 version or higher
+Requires Julia 1.5 version or higher
 
 ## Installation
 
@@ -22,61 +19,6 @@ julia>Pkg.add("IRKGaussLegendre")
 julia>using IRKGaussLegendre
 ```
 
-## Solver options
-
-### Available common keyword arguments
-
-- **dt**: stepsize
-- **saveat**: denotes specific times to save the solution at, during the solving phase. If saveat is given a number, then it will automatically expand to tspan[1]:saveat:tspan[2]. For methods where interpolation is not possible, saveat may be equivalent to tstops. The default value is [].
-- **save_everystep**: saves the result at every step. Default is true (see keyword argument mstep)
-- **adaptive**: =true (adaptive timestepping); =false (fixed timestepping)
-- **maxiters**: maximum number of fixed-point iterations before stopping
-- **abstol**: absolute tolerance in adaptive timestepping
-- **reltol**: relative tolerance in adaptive timestepping
-
-
-### Solver-specific keyword arguments
-
-- **s**: the number of stages of the method, which determines its order 2s. Valid choices are s=8 (default value), s=6, s=4 and s=2.
-
-- **second_order_ode** (boolean):
-
-      - false (default): for a first-order form ODEProblem 
-      - true: for a second-order form ODEProblem 
-
-- **simd** (boolean):
-
-      - true: SIMD-vectorized implementation (only  for Float32 or Float64)
-      - false (default):  use the sequential implementation (works with arbitrary number types) 
-
-- **fseq** (boolean):
-
-      - true (default): user-supplied function evaluations are not SIMD-vectorized
-      - false: user-supplied function evaluations are SIMD-vectorized
-
-
-- **initial_extrapolation**: initialization method for stages.
-
-        - false: basic initialization method
-        - true (default): extrapolation from the stage values of the previous step
-
-
-- **maxtrials**: maximum number of attempts to accept adaptive step size
-
-
-### Available IRKGL16 variants:
-
-These presets determine how much of the computation is SIMD-vectorized.
-
-- **Fully vectorized implementation**: (simd=true, fseq=false)
-- **Fully sequential implementation**: (simd=false, fseq=true)
-- **Hybrid implementation** : (simd=true, fseq=true)
-(all computations except the user-supplied function evaluations are SIMD-vectorized)
-
-## Return Codes
-
-The solver uses the standard ReturnCode symbols from SciMLBase for compatibility.
-
 ## Quick Start example: Hamiltonian System
 
 This example solves the Hamiltonian system,
@@ -84,9 +26,8 @@ This example solves the Hamiltonian system,
 $$H(q,p) = \tfrac12(p_1^2 + p_2^2 + q_1^2 + q_2^2)$$
 
 whose equations of motion are
-$$
-\dot{q} = p, \qquad \dot{p} = -q.
-$$
+
+$$\dot{q} = p, \qquad \dot{p} = -q.$$
 
 
 ```julia
@@ -103,8 +44,94 @@ u0 = [1.0, 0.0, 0.0, 1.0]
 tspan = (0.0, 100.0)
 
 prob = ODEProblem(harmonic!, u0, tspan)
-sol = solve(prob, IRKGL16(); dt = 0.1, adaptive = false)
+sol = solve(prob, IRKGL16(second-order=true); dt = 1.0, adaptive = false)
 ```
+
+## Overview of IRKGaussLegendre.jl
+
+IRKGaussLegendre.jl provides high-order implicit Runge–Kutta solvers based on Gauss–Legendre collocation, implemented within the `DifferentialEquations.jl` framework. The package is intended for the accurate time integration of non-stiff ordinary differential equations, with particular emphasis on
+Hamiltonian and other conservative systems.
+
+The implemented Gauss–Legendre methods are symplectic, A-stable, and superconvergent, achieving order \(2s\) for an \(s\)-stage scheme. These properties make them well suited for long-time simulations where preservation of geometric structure and invariants is important.
+
+IRKGaussLegendre.jl supports both first-order ODEs and second-order formulations. Several implementation variants are provided, including fully SIMD-vectorized, Hybrid, and sequential execution paths, following the SIMD-based approach described in [2].
+
+The solvers integrate seamlessly into the SciML ecosystem and therefore inherit standard features such as problem definitions via ODEProblem, flexible output control, and optional adaptive time stepping.
+
+### Available IRKGL16 variants:
+
+These presets determine how much of the computation is SIMD-vectorized.
+
+- **Fully vectorized implementation**: (`simd=true, fseq=false`)
+- **Hybrid implementation** : It is intended for cases where the user-supplied function is not compatible with `SIMD.jl`. All computations except the user-supplied function evaluations are SIMD-vectorized (`simd=true, fseq=true`)
+- **Fully sequential implementation**: It is used for state variables which types are not Float32 or Float64 (e.g., BigFloat) or whenever the **simd** option is explicitly disabled (`simd=false`) by the user
+
+### Mathematical problem setting
+
+- **General first-order problem**
+
+We consider initial value problems for systems of ordinary differential equations (ODEs) of the form:
+
+$$\frac{d}{dt}u=f(t,u),\quad  u(t_0)=u_0$$
+
+where $f: \mathbb{R}^{D+1} \to \mathbb{R}^D$ is a sufficiently smooth function and $u_0 \in \mathbb{R}^D$.
+
+- **Second order systems**
+
+Second-order differential equation of the form
+
+$$\frac{dq}{dt}=v, \quad \frac{dv}{dt}=g(t,q),$$
+
+where  $q(t), v(t) \in \mathbb{R}^d$, are supported directly in `IRKGaussLegendre.jl`. Such systems can be written as a first-order system with dimension $D=2d$ by defining
+
+$$u=(q,v), \quad f(t,u)=(v,g(t,q)).$$
+
+This formulation is particularly common in Hamiltonian and mechanical systems and is natively supported via the `second_order_ode = true`.
+
+### Solver options
+
+#### Available common keyword arguments
+
+- **dt**: stepsize
+- **saveat**: denotes specific times to save the solution at, during the solving phase. If saveat is given a number, then it will automatically expand to tspan[1]:saveat:tspan[2]. The default value is []
+- **save_everystep**: saves the result at every step. Default is true
+- **adaptive**: =true (adaptive timestepping); =false (constant timestepping)
+- **maxiters**: maximum number of fixed-point iterations before stopping
+- **abstol**: absolute tolerance in adaptive timestepping (default abstol=1e-6)
+- **reltol**: relative tolerance in adaptive timestepping (default reltol=1e-6)
+
+
+#### Solver-specific keyword arguments
+
+- **s**: the number of stages of the method, which determines its order 2s. Valid choices are s=8 (default value), s=6, s=4 and s=2.
+
+- **second_order_ode** (boolean):
+  - `false` (default): for a first-order form ODEProblem 
+  - `true`: for a second-order form ODEProblem 
+
+- **simd** (boolean):
+  - `true`: SIMD-vectorized implementation (only  for Float32 or Float64)
+  - `false` (default):  use the sequential implementation (works with arbitrary number types) 
+
+- **fseq** (boolean):
+  - `true` (default): user-supplied function evaluations are not SIMD-vectorized
+  - `false`: user-supplied function evaluations are SIMD-vectorized
+
+- **initial_extrapolation**: initialization method for stages.
+  - `false`: basic initialization method
+  - `true` (default): extrapolation from the stage values of the previous step
+
+
+- **maxtrials**: maximum number of attempts to accept adaptive step size
+
+
+
+
+
+### Return Codes
+
+The solver uses the standard ReturnCode symbols from SciMLBase for compatibility.
+
 
 ## Extended Example: Pythagorean Three-Body Problem
 
@@ -120,11 +147,10 @@ A full demonstration of IRKGL16 on the Pythagorean three-body problem
 
 ## Implementation details
 
-- [Antoñana, M., Makazaga, J., Murua, Ander. "Reducing and monitoring round-off error propagation
+[1]  [Antoñana, M., Makazaga, and J., Murua, Ander. "Reducing and monitoring round-off error propagation
 for symplectic implicit Runge-Kutta schemes."  Numerical Algorithms. 2017.](https://doi.org/10.1007/s11075-017-0287-z)
 
-- [Antoñana, M., Murua, Ander. "SIMD-vectorized implicit symplectic integrators
-can outperform explicit symplectic ones."  2025.](https://github.com/mikelehu/Implicit_symplectic_can_outperform_explicit_symplectic)
+[2] [Antoñana, M., Makazaga, and J., Murua, Ander. "SIMD-vectorized implicit symplectic integrators can outperform explicit symplectic ones."  2025.](https://doi.org/10.48550/arXiv.2511.03655)
 
 
 
@@ -132,4 +158,4 @@ can outperform explicit symplectic ones."  2025.](https://github.com/mikelehu/Im
 
 If you have any questions or suggestions, feel free to open an issue or contact us at mikel.antonana@ehu.eus.
 
-Updated December 05th, 2025
+Updated December 17th, 2025
